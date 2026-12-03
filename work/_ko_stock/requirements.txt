@@ -5,3 +5,4 @@ matplotlib==3.11.1
 mplfinance==0.12.10b0
 finance-datareader==0.9.110
 pyarrow==24.0.0
+six==1.17.0
