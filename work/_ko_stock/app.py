@@ -420,6 +420,9 @@ def read_kospi_index(start):
     df.index = pd.to_datetime(df.index).tz_localize(None).normalize()
     df.index.name = "Date"
 
+    # 야후가 휴장일·결측일을 종가 NaN 행으로 주는 경우가 있어 걸러낸다.
+    df = df.dropna(subset=["Close"])
+
     return df
 
 
@@ -570,7 +573,16 @@ def prepare_stock_data():
             kospi.index = pd.to_datetime(kospi.index)
             kospi = kospi.sort_index()
 
-        index_changed = not index_existed
+        # 파일에 이미 저장된 종가 NaN 행도 함께 걸러낸다.
+        missing_close = int(kospi["Close"].isna().sum()) if "Close" in kospi.columns else 0
+
+        if missing_close:
+            kospi = kospi.dropna(subset=["Close"])
+
+            if kospi.empty:
+                raise RuntimeError("KOSPI 데이터를 가져오지 못했습니다.")
+
+        index_changed = (not index_existed) or bool(missing_close)
 
         try:
             # 마지막 날짜보다 5일 앞부터 다시 받는다.
@@ -584,6 +596,7 @@ def prepare_stock_data():
 
                 merged = pd.concat([kospi, new])
                 merged = merged[~merged.index.duplicated(keep="last")].sort_index()
+                merged = merged.dropna(subset=["Close"])
 
                 if not merged.equals(kospi):
                     kospi = merged
@@ -974,13 +987,14 @@ except Exception as e:
     st.stop()
 
 
+# 종가가 NaN 인 행은 제외한다 (휴장일·결측일)
+# 야후가 종가 없는 행을 섞어 주면 KOSPI·MA200 이 nan 으로 표시된다.
+kospi_close = kospi["Close"].dropna()
+
 # MA200 계산에는 최소 200일 필요
-if len(kospi) < 200:
+if len(kospi_close) < 200:
     st.error("KOSPI 데이터가 200일보다 적습니다.")
     st.stop()
-
-
-kospi_close = kospi["Close"]
 
 # 현재 KOSPI
 kospi_now = kospi_close.iloc[-1]
@@ -992,7 +1006,7 @@ kospi_ma200 = kospi_close.rolling(200).mean().iloc[-1]
 market_up = kospi_now > kospi_ma200
 
 # 데이터 기준일
-market_date = kospi.index[-1].date()
+market_date = kospi_close.index[-1].date()
 
 
 # 시장 상태
